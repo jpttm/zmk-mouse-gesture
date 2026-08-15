@@ -29,10 +29,11 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
 
-#define MAX_GESTURE_SEQUENCE_LENGTH 8
-#define MAX_GESTURE_PATTERNS 16
 #define MAX_DEFERRED_BINDINGS 8
-#define MAX_GESTURE_TRIE_NODES (MAX_GESTURE_PATTERNS * MAX_GESTURE_SEQUENCE_LENGTH + 1)
+
+/* The gesture trie is sized per instance from the devicetree - see
+ * GESTURE_TRIE_NODE_COUNT - so there is no compile-time cap on how many
+ * patterns an instance may declare or how long each pattern may be. */
 
 struct gesture_node {
     struct gesture_node *child[4];
@@ -53,13 +54,14 @@ struct input_processor_mouse_gesture_data {
     struct gesture_node *current_node;
     const struct device *dev;
 
-    struct gesture_node gesture_nodes_pool[MAX_GESTURE_TRIE_NODES];
+    struct gesture_node *gesture_nodes_pool;
+    size_t gesture_nodes_pool_len;
     size_t gesture_nodes_count;
     struct gesture_node *gesture_trie_root;
 };
 
 static struct gesture_node *allocate_gesture_node(struct input_processor_mouse_gesture_data *data) {
-    if (data->gesture_nodes_count >= MAX_GESTURE_TRIE_NODES) {
+    if (data->gesture_nodes_count >= data->gesture_nodes_pool_len) {
         return NULL;
     }
     struct gesture_node *node = &data->gesture_nodes_pool[data->gesture_nodes_count++];
@@ -640,13 +642,21 @@ static const struct zmk_input_processor_driver_api input_processor_mouse_gesture
         .pattern = gesture_pattern_seq_##node_id,                                         \
     },
 
+/* Worst case (no shared prefixes) one trie node per stroke, plus the root. */
+#define GESTURE_PATTERN_LEN_PLUS(node_id) +DT_PROP_LEN(node_id, pattern)
+#define GESTURE_TRIE_NODE_COUNT(n) (1 DT_FOREACH_CHILD(DT_DRV_INST(n), GESTURE_PATTERN_LEN_PLUS))
+
 #define MOUSE_GESTURE_INPUT_PROCESSOR_INST(n)                                                         \
     DT_FOREACH_CHILD(DT_DRV_INST(n), DECLARE_GESTURE_CHILD)                                           \
     static const struct gesture_pattern gesture_patterns_##n[] = {                                    \
         DT_FOREACH_CHILD(DT_DRV_INST(n), GESTURE_PATTERN_ENTRY)                                       \
     };                                                                                                \
+    static struct gesture_node gesture_trie_nodes_##n[GESTURE_TRIE_NODE_COUNT(n)];                    \
     static struct input_processor_mouse_gesture_data                                                  \
-        input_processor_mouse_gesture_data_##n = {};                                                  \
+        input_processor_mouse_gesture_data_##n = {                                                    \
+            .gesture_nodes_pool = gesture_trie_nodes_##n,                                             \
+            .gesture_nodes_pool_len = ARRAY_SIZE(gesture_trie_nodes_##n),                             \
+        };                                                                                            \
     static const struct input_processor_mouse_gesture_config                                          \
         input_processor_mouse_gesture_config_##n = {                                                  \
         .stroke_size = DT_INST_PROP_OR(n, stroke_size, 200),                                          \

@@ -116,6 +116,7 @@ Define the gesture patterns in `&zip_mouse_gesture` and add it to the input proc
 - `movement-threshold` (default: 0): Threshold for each x/y event.
 - `event-code-x` (default: `INPUT_REL_X`): Input event code treated as the relative X axis.
 - `event-code-y` (default: `INPUT_REL_Y`): Input event code treated as the relative Y axis.
+- `stroke-size` and pattern count are not capped by the module: each processor instance sizes its gesture trie from its own devicetree children (one node per stroke, plus a root), so declaring more or longer patterns costs only what those patterns actually need. Earlier releases reserved a fixed worst-case pool of 16 patterns x 8 strokes (~2.6 KB of RAM per instance) regardless of how few gestures were declared, which was costly for layer-specific setups that instantiate one processor per layer.
 - `idle-reset-ms` (default: 0, disabled): Discard a partially accumulated gesture after this many milliseconds without movement. Movement that never reaches `stroke-size` is otherwise kept indefinitely and later combines with unrelated movement, resolving to the wrong direction; a layer-specific processor is especially prone to this because its state survives the layer being left and re-entered. Keep it comfortably longer than the pause between strokes of a multi-stroke gesture (e.g. `400`).
 - `gesture-cooldown-ms` (default: 500): Time in milliseconds to stop processing for next gesture after the execution of a gesture. This is useful to prevent unexpected double gestures.
 
