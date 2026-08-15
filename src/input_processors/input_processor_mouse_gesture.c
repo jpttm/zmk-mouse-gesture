@@ -168,6 +168,7 @@ struct input_processor_mouse_gesture_config {
     bool always_active;
     bool suppress_movement;  // Consume X/Y events while gesture is active
     uint32_t idle_timeout_ms;  // Time to wait for idle before invoking gesture
+    uint32_t idle_reset_ms;    // Discard a stale in-progress gesture after this much idle time
     uint16_t event_code_x;
     uint16_t event_code_y;
     const struct gesture_pattern *patterns;  // Array of pointers to patterns
@@ -410,6 +411,20 @@ static int input_processor_mouse_gesture_handle_event_locked(const struct device
         return ZMK_INPUT_PROC_CONTINUE;
     }
 
+    // Discard a stale, partially accumulated gesture.
+    //
+    // acc_x/acc_y are only zeroed when a direction is committed or when the
+    // gesture data is cleared outright, and neither happens for movement that
+    // never reaches stroke-size. That residue survives indefinitely - including
+    // across the processor being detached and reattached by a layer override -
+    // and later combines with unrelated movement to resolve the wrong direction.
+    if (config->idle_reset_ms > 0 && data->last_movement_time > 0 &&
+        (current_time - data->last_movement_time) > (int64_t)config->idle_reset_ms) {
+        LOG_DBG("Idle for %lldms, discarding stale gesture data",
+                current_time - data->last_movement_time);
+        clear_gesture_data_locked(data);
+    }
+
     // Accumulate with overflow protection
     if (event->code == config->event_code_x) {
         accumulate_movement_safe(&data->acc_x, event->value, "X");
@@ -641,6 +656,7 @@ static const struct zmk_input_processor_driver_api input_processor_mouse_gesture
         .always_active = DT_INST_PROP_OR(n, always_active, false),                                    \
         .suppress_movement = DT_INST_PROP_OR(n, suppress_movement, false),                            \
         .idle_timeout_ms = DT_INST_PROP_OR(n, idle_timeout_ms, 150),                                  \
+        .idle_reset_ms = DT_INST_PROP_OR(n, idle_reset_ms, 0),                                        \
         .event_code_x = (uint16_t)DT_INST_PROP_OR(n, event_code_x, INPUT_REL_X),                          \
         .event_code_y = (uint16_t)DT_INST_PROP_OR(n, event_code_y, INPUT_REL_Y),                          \
         .patterns = gesture_patterns_##n,                                                             \

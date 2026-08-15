@@ -116,6 +116,7 @@ Define the gesture patterns in `&zip_mouse_gesture` and add it to the input proc
 - `movement-threshold` (default: 0): Threshold for each x/y event.
 - `event-code-x` (default: `INPUT_REL_X`): Input event code treated as the relative X axis.
 - `event-code-y` (default: `INPUT_REL_Y`): Input event code treated as the relative Y axis.
+- `idle-reset-ms` (default: 0, disabled): Discard a partially accumulated gesture after this many milliseconds without movement. Movement that never reaches `stroke-size` is otherwise kept indefinitely and later combines with unrelated movement, resolving to the wrong direction; a layer-specific processor is especially prone to this because its state survives the layer being left and re-entered. Keep it comfortably longer than the pause between strokes of a multi-stroke gesture (e.g. `400`).
 - `gesture-cooldown-ms` (default: 500): Time in milliseconds to stop processing for next gesture after the execution of a gesture. This is useful to prevent unexpected double gestures.
 
 ### 5. Perform the gesture
