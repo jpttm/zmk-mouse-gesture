@@ -34,10 +34,6 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
 #define MAX_DEFERRED_BINDINGS 8
 
-/* The gesture trie is sized per instance from the devicetree - see
- * GESTURE_TRIE_NODE_COUNT - so there is no compile-time cap on how many
- * patterns an instance may declare or how long each pattern may be. */
-
 struct gesture_node {
     struct gesture_node *child[4];
     const struct gesture_pattern *pattern;
@@ -59,20 +55,11 @@ struct input_processor_mouse_gesture_data {
 
     uint32_t active_layers;      // Runtime override of config->active_layers
     bool active_layers_set;      // Whether the override above is in force
-    struct gesture_node *gesture_nodes_pool;
-    size_t gesture_nodes_pool_len;
     size_t gesture_nodes_count;
     struct gesture_node *gesture_trie_root;
 };
 
-static struct gesture_node *allocate_gesture_node(struct input_processor_mouse_gesture_data *data) {
-    if (data->gesture_nodes_count >= data->gesture_nodes_pool_len) {
-        return NULL;
-    }
-    struct gesture_node *node = &data->gesture_nodes_pool[data->gesture_nodes_count++];
-    memset(node, 0, sizeof(struct gesture_node));
-    return node;
-}
+static struct gesture_node *allocate_gesture_node(const struct device *dev);
 
 static int direction_to_index(uint8_t direction) {
     switch (direction) {
@@ -89,7 +76,7 @@ static int direction_to_index(uint8_t direction) {
     }
 }
 
-static void build_gesture_trie(struct input_processor_mouse_gesture_data *data, const struct gesture_pattern *patterns, size_t pattern_count);
+static void build_gesture_trie(const struct device *dev, const struct gesture_pattern *patterns, size_t pattern_count);
 
 /* Message queue definitions for gesture execution */
 struct gesture_exec_msg {
@@ -134,9 +121,10 @@ struct gesture_pattern {
     const uint8_t *pattern;
 };
 
-static void build_gesture_trie(struct input_processor_mouse_gesture_data *data, const struct gesture_pattern *patterns, size_t pattern_count) {
+static void build_gesture_trie(const struct device *dev, const struct gesture_pattern *patterns, size_t pattern_count) {
+    struct input_processor_mouse_gesture_data *data = dev->data;
     if (!data->gesture_trie_root) {
-        data->gesture_trie_root = allocate_gesture_node(data);
+        data->gesture_trie_root = allocate_gesture_node(dev);
         if (!data->gesture_trie_root) {
             return;
         }
@@ -152,7 +140,7 @@ static void build_gesture_trie(struct input_processor_mouse_gesture_data *data, 
                 break;
             }
             if (!node->child[idx]) {
-                node->child[idx] = allocate_gesture_node(data);
+                node->child[idx] = allocate_gesture_node(dev);
                 if (!node->child[idx]) {
                     node = NULL;
                     break;
@@ -183,7 +171,20 @@ struct input_processor_mouse_gesture_config {
     uint16_t event_code_y;
     const struct gesture_pattern *patterns;  // Array of pointers to patterns
     size_t pattern_count;
+    struct gesture_node *gesture_nodes_pool; // Backing storage for this instance's trie
+    size_t gesture_nodes_pool_len;
 };
+
+static struct gesture_node *allocate_gesture_node(const struct device *dev) {
+    const struct input_processor_mouse_gesture_config *config = dev->config;
+    struct input_processor_mouse_gesture_data *data = dev->data;
+    if (data->gesture_nodes_count >= config->gesture_nodes_pool_len) {
+        return NULL;
+    }
+    struct gesture_node *node = &config->gesture_nodes_pool[data->gesture_nodes_count++];
+    memset(node, 0, sizeof(struct gesture_node));
+    return node;
+}
 
 static void schedule_gesture_execution(const struct device *dev, const struct gesture_pattern *pattern);
 static void clear_gesture_data_locked(struct input_processor_mouse_gesture_data *data);
@@ -676,7 +677,7 @@ static int input_processor_mouse_gesture_init(const struct device *dev) {
     const struct input_processor_mouse_gesture_config *config = dev->config;
     data->gesture_nodes_count = 0;
     data->gesture_trie_root = NULL;
-    build_gesture_trie(data, config->patterns, config->pattern_count);
+    build_gesture_trie(dev, config->patterns, config->pattern_count);
 
     k_mutex_init(&data->lock);
 
@@ -767,10 +768,7 @@ static const struct zmk_input_processor_driver_api input_processor_mouse_gesture
     };                                                                                                \
     static struct gesture_node gesture_trie_nodes_##n[GESTURE_TRIE_NODE_COUNT(n)];                    \
     static struct input_processor_mouse_gesture_data                                                  \
-        input_processor_mouse_gesture_data_##n = {                                                    \
-            .gesture_nodes_pool = gesture_trie_nodes_##n,                                             \
-            .gesture_nodes_pool_len = ARRAY_SIZE(gesture_trie_nodes_##n),                             \
-        };                                                                                            \
+        input_processor_mouse_gesture_data_##n = {};                                                  \
     static const struct input_processor_mouse_gesture_config                                          \
         input_processor_mouse_gesture_config_##n = {                                                  \
         .stroke_size = DT_INST_PROP_OR(n, stroke_size, 200),                                          \
@@ -787,6 +785,8 @@ static const struct zmk_input_processor_driver_api input_processor_mouse_gesture
         .event_code_x = (uint16_t)DT_INST_PROP_OR(n, event_code_x, INPUT_REL_X),                          \
         .event_code_y = (uint16_t)DT_INST_PROP_OR(n, event_code_y, INPUT_REL_Y),                          \
         .patterns = gesture_patterns_##n,                                                             \
+        .gesture_nodes_pool = gesture_trie_nodes_##n,                                                 \
+        .gesture_nodes_pool_len = ARRAY_SIZE(gesture_trie_nodes_##n),                                 \
         .pattern_count = ARRAY_SIZE(gesture_patterns_##n),                                            \
     };                                                                                                \
     DEVICE_DT_INST_DEFINE(n, input_processor_mouse_gesture_init, NULL,                                \
