@@ -1,3 +1,12 @@
+> **Note (2026-08-24):** This fork is retired. The runtime layer switching it
+> carried now lives in a standalone module,
+> [zmk-input-processor-layer-router](https://github.com/jpttm/zmk-input-processor-layer-router);
+> use upstream [kot149/zmk-mouse-gesture](https://github.com/kot149/zmk-mouse-gesture) directly.
+>
+> **お知らせ (2026-08-24):** このフォークは役目を終えました。レイヤーの実行時切り替えは
+> 独立モジュール [zmk-input-processor-layer-router](https://github.com/jpttm/zmk-input-processor-layer-router)
+> に移りました。mouse-gesture は本家 [kot149/zmk-mouse-gesture](https://github.com/kot149/zmk-mouse-gesture) をそのままお使いください。
+
 # ZMK Mouse Gesture Module
 
 A ZMK module that converts combinations of 4-direction mouse strokes into key presses or any other behaviors.
